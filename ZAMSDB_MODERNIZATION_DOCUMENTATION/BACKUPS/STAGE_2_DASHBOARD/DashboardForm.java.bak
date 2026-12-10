@@ -1,0 +1,739 @@
+/*
+ * To change this license header, choose License Headers in Project Properties.
+ * To change this template file, choose Tools | Templates
+ * and open the template in the editor.
+ */
+package zams_ui;
+
+import zams_model.Animal;
+import zams_model.AnimalDAO;
+import zams_model.AnimalTypeDAO;
+import javax.swing.*;
+import javax.swing.table.DefaultTableModel;
+import java.awt.*;
+import java.sql.Date;
+import java.sql.SQLException;
+import java.text.SimpleDateFormat;
+import java.time.LocalDate;
+import java.util.List;
+
+
+/**
+ *
+ * @author Red
+ */
+
+
+public class DashboardForm extends javax.swing.JFrame {
+    private final int currentUserId;
+    private final String currentUsername;
+    private DefaultTableModel animalsTableModel;
+    private final AnimalDAO animalDAO = new AnimalDAO();
+    private final AnimalTypeDAO animalTypeDAO = new AnimalTypeDAO();
+
+    public DashboardForm(int userId, String username) {
+        this.currentUserId = userId;
+        this.currentUsername = (username != null && !username.trim().isEmpty()) ? username.trim() : "User";
+        initComponents();
+        setLocationRelativeTo(null);
+        setTitle("Zoo Management System - Dashboard");
+
+        if (jLabel2 != null) {
+            jLabel2.setText("Welcome, " + this.currentUsername + "!");
+        }
+        totalofallanimals.setEditable(false);
+        totalofanimalssearchresult.setEditable(false);
+        DetailsofAnimals.setEditable(false);
+
+        setupAnimalsTable();
+        loadAnimalTypesComboBox();
+        refreshDashboard();
+    }
+
+    public DashboardForm() {
+        this(0, "Guest");
+        if (jLabel2 != null) {
+            jLabel2.setText("Welcome, Guest! Please login for full access.");
+        }
+    }
+
+    private void setupAnimalsTable() {
+        animalsTableModel = new DefaultTableModel(
+            new Object[][] {},
+            new String[] {"ID", "ANIMAL", "NAME", "DATE ARRIVE"}
+        ) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+        resultofanimalssearch.setModel(animalsTableModel);
+        resultofanimalssearch.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        resultofanimalssearch.setAutoResizeMode(JTable.AUTO_RESIZE_ALL_COLUMNS);
+    }
+
+    private void loadDashboardStatistics() {
+        int totalAnimals = animalDAO.getTotalAnimals();
+        totalofallanimals.setText(String.valueOf(totalAnimals));
+    }
+
+    private void loadAnimalsIntoTable() {
+        populateAnimalsTable(animalDAO.getAllAnimals());
+    }
+
+    private void populateAnimalsTable(List<Animal> animals) {
+        animalsTableModel.setRowCount(0);
+        SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd");
+        for (Animal animal : animals) {
+            String dateStr = animal.getDateArrived() != null ? fmt.format(animal.getDateArrived()) : "";
+            animalsTableModel.addRow(new Object[]{
+                animal.getId(),
+                animal.getAnimalTypeName(),
+                animal.getName(),
+                dateStr
+            });
+        }
+        totalofanimalssearchresult.setText(String.valueOf(animals.size()));
+    }
+
+    private void loadAnimalTypesComboBox() {
+        typeanimalsarea.removeAllItems();
+        typeanimalsarea.addItem("All Animals");
+        for (String typeName : animalTypeDAO.getAllTypeNames()) {
+            typeanimalsarea.addItem(typeName);
+        }
+    }
+
+    private void searchAnimals(String animalType) {
+        populateAnimalsTable(animalDAO.getAnimalsByTypeName(animalType));
+    }
+
+    private void showSelectedAnimalDetails() {
+        int selectedRow = resultofanimalssearch.getSelectedRow();
+        if (selectedRow >= 0) {
+            int animalId = (int) animalsTableModel.getValueAt(selectedRow, 0);
+            loadAnimalDetails(animalId);
+        } else {
+            JOptionPane.showMessageDialog(this,
+                "Please select an animal first!",
+                "Selection Required",
+                JOptionPane.WARNING_MESSAGE);
+        }
+    }
+
+    private void loadAnimalDetails(int animalId) {
+        Animal animal = animalDAO.getAnimalById(animalId);
+        if (animal != null) {
+            SimpleDateFormat fmt = new SimpleDateFormat("MMMM dd, yyyy");
+            String arrivalStr = animal.getDateArrived() != null ? fmt.format(animal.getDateArrived()) : "Unknown";
+            StringBuilder details = new StringBuilder();
+            details.append("=== ANIMAL DETAILS ===\n\n");
+            details.append("Animal ID: ").append(animal.getId()).append("\n");
+            details.append("Type: ").append(animal.getAnimalTypeName()).append("\n");
+            details.append("Name: ").append(animal.getName()).append("\n");
+            details.append("Date of Arrival: ").append(arrivalStr).append("\n");
+
+            String animalDetails = animal.getDetails();
+            if (animalDetails != null && !animalDetails.trim().isEmpty()) {
+                details.append("\nAdditional Details:\n");
+                details.append(animalDetails);
+            } else {
+                details.append("\nAdditional Details: None");
+            }
+
+            DetailsofAnimals.setText(details.toString());
+            DetailsofAnimals.setCaretPosition(0);
+        } else {
+            DetailsofAnimals.setText("Animal details not found!");
+        }
+    }
+
+    private void recordAnimalDeath(int animalId, String dateOfDeath, String reason) {
+        try {
+            boolean success = animalDAO.recordDeath(animalId, Date.valueOf(dateOfDeath), reason);
+            if (success) {
+                JOptionPane.showMessageDialog(this, "Animal recorded as deceased!");
+                DetailsofAnimals.setText("");
+                refreshDashboard();
+            } else {
+                JOptionPane.showMessageDialog(this, "Animal not found or already inactive!");
+            }
+        } catch (SQLException e) {
+            JOptionPane.showMessageDialog(this, "Error recording death: " + e.getMessage(), "Database Error", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void recordAnimalTransfer(int animalId, String transferDate, String destination, String reason) {
+        try {
+            boolean success = animalDAO.recordTransfer(animalId, Date.valueOf(transferDate), destination, reason);
+            if (success) {
+                JOptionPane.showMessageDialog(this, "Animal recorded as transferred!");
+                DetailsofAnimals.setText("");
+                refreshDashboard();
+            } else {
+                JOptionPane.showMessageDialog(this, "Animal not found or already inactive!");
+            }
+        } catch (SQLException e) {
+            JOptionPane.showMessageDialog(this, "Error recording transfer: " + e.getMessage(), "Database Error", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private boolean isValidDate(String date) {
+        try {
+            LocalDate.parse(date);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    } 
+    /**
+     * This method is called from within the constructor to initialize the form.
+     * WARNING: Do NOT modify this code. The content of this method is always
+     * regenerated by the Form Editor.
+     */
+    @SuppressWarnings("unchecked")
+    // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents
+    private void initComponents() {
+
+        jPanel1 = new javax.swing.JPanel();
+        jPanel2 = new javax.swing.JPanel();
+        AddAnimal = new javax.swing.JButton();
+        AnimalHistory = new javax.swing.JButton();
+        AboutSystem = new javax.swing.JButton();
+        jLabel3 = new javax.swing.JLabel();
+        SearchFunctionPanel = new javax.swing.JPanel();
+        jLabel2 = new javax.swing.JLabel();
+        jLabel4 = new javax.swing.JLabel();
+        animalssearch = new javax.swing.JButton();
+        jScrollPane1 = new javax.swing.JScrollPane();
+        resultofanimalssearch = new javax.swing.JTable();
+        jScrollPane2 = new javax.swing.JScrollPane();
+        DetailsofAnimals = new javax.swing.JTextArea();
+        ShowDetailsofanimals = new javax.swing.JButton();
+        jLabel5 = new javax.swing.JLabel();
+        totalofanimalssearchresult = new javax.swing.JTextField();
+        jLabel6 = new javax.swing.JLabel();
+        totalofallanimals = new javax.swing.JTextField();
+        Removeandmovetodeadhistory = new javax.swing.JButton();
+        Transfermovetotransferredhistory = new javax.swing.JButton();
+        typeanimalsarea = new javax.swing.JComboBox<>();
+        jPanel4 = new javax.swing.JPanel();
+        jLabel1 = new javax.swing.JLabel();
+        logout = new javax.swing.JButton();
+
+        setDefaultCloseOperation(javax.swing.WindowConstants.EXIT_ON_CLOSE);
+
+        jPanel1.setBackground(new java.awt.Color(0, 153, 0));
+
+        jPanel2.setBackground(new java.awt.Color(102, 255, 0));
+        jPanel2.setBorder(new javax.swing.border.SoftBevelBorder(javax.swing.border.BevelBorder.RAISED));
+
+        AddAnimal.setFont(new java.awt.Font("Tahoma", 1, 10)); // NOI18N
+        AddAnimal.setText("ADD ANIMAL");
+        AddAnimal.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mouseClicked(java.awt.event.MouseEvent evt) {
+                AddAnimalMouseClicked(evt);
+            }
+        });
+
+        AnimalHistory.setFont(new java.awt.Font("Tahoma", 1, 10)); // NOI18N
+        AnimalHistory.setText("ANIMAL HISTORY");
+        AnimalHistory.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mouseClicked(java.awt.event.MouseEvent evt) {
+                AnimalHistoryMouseClicked(evt);
+            }
+        });
+
+        AboutSystem.setFont(new java.awt.Font("Tahoma", 1, 10)); // NOI18N
+        AboutSystem.setText("ABOUT SYSTEM");
+        AboutSystem.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mouseClicked(java.awt.event.MouseEvent evt) {
+                AboutSystemMouseClicked(evt);
+            }
+        });
+
+        jLabel3.setFont(new java.awt.Font("Tahoma", 1, 12)); // NOI18N
+        jLabel3.setText("DASHBOARD");
+
+        javax.swing.GroupLayout jPanel2Layout = new javax.swing.GroupLayout(jPanel2);
+        jPanel2.setLayout(jPanel2Layout);
+        jPanel2Layout.setHorizontalGroup(
+            jPanel2Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGroup(jPanel2Layout.createSequentialGroup()
+                .addContainerGap()
+                .addGroup(jPanel2Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
+                    .addComponent(AnimalHistory, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                    .addComponent(jLabel3)
+                    .addComponent(AddAnimal, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                    .addComponent(AboutSystem, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                .addContainerGap(47, Short.MAX_VALUE))
+        );
+        jPanel2Layout.setVerticalGroup(
+            jPanel2Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGroup(jPanel2Layout.createSequentialGroup()
+                .addContainerGap()
+                .addComponent(jLabel3)
+                .addGap(36, 36, 36)
+                .addComponent(AddAnimal)
+                .addGap(18, 18, 18)
+                .addComponent(AnimalHistory)
+                .addGap(18, 18, 18)
+                .addComponent(AboutSystem)
+                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+        );
+
+        SearchFunctionPanel.setBackground(new java.awt.Color(0, 255, 0));
+        SearchFunctionPanel.setBorder(new javax.swing.border.SoftBevelBorder(javax.swing.border.BevelBorder.RAISED));
+
+        jLabel2.setFont(new java.awt.Font("Tahoma", 1, 12)); // NOI18N
+        jLabel2.setText("SEARCH ANIMALS");
+
+        jLabel4.setFont(new java.awt.Font("Tahoma", 1, 10)); // NOI18N
+        jLabel4.setText("SEARCH ANIMALS :");
+
+        animalssearch.setFont(new java.awt.Font("Tahoma", 1, 10)); // NOI18N
+        animalssearch.setText("search");
+        animalssearch.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mouseClicked(java.awt.event.MouseEvent evt) {
+                animalssearchMouseClicked(evt);
+            }
+        });
+
+        resultofanimalssearch.setBorder(javax.swing.BorderFactory.createLineBorder(new java.awt.Color(0, 0, 0)));
+        resultofanimalssearch.setFont(new java.awt.Font("Tahoma", 1, 10)); // NOI18N
+        resultofanimalssearch.setModel(new javax.swing.table.DefaultTableModel(
+            new Object [][] {
+                {null, null, null},
+                {null, null, null},
+                {null, null, null},
+                {null, null, null}
+            },
+            new String [] {
+                "ANIMAL TYPE", "NAME", "DATE ARRIVE"
+            }
+        ) {
+            boolean[] canEdit = new boolean [] {
+                false, false, false
+            };
+
+            public boolean isCellEditable(int rowIndex, int columnIndex) {
+                return canEdit [columnIndex];
+            }
+        });
+        jScrollPane1.setViewportView(resultofanimalssearch);
+
+        DetailsofAnimals.setEditable(false);
+        DetailsofAnimals.setColumns(20);
+        DetailsofAnimals.setFont(new java.awt.Font("Comic Sans MS", 2, 8)); // NOI18N
+        DetailsofAnimals.setRows(5);
+        DetailsofAnimals.setText("DETAILS:");
+        jScrollPane2.setViewportView(DetailsofAnimals);
+
+        ShowDetailsofanimals.setFont(new java.awt.Font("Tahoma", 1, 10)); // NOI18N
+        ShowDetailsofanimals.setText("show details");
+        ShowDetailsofanimals.setToolTipText("");
+        ShowDetailsofanimals.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mouseClicked(java.awt.event.MouseEvent evt) {
+                ShowDetailsofanimalsMouseClicked(evt);
+            }
+        });
+
+        jLabel5.setFont(new java.awt.Font("Tahoma", 1, 10)); // NOI18N
+        jLabel5.setText("Total :");
+
+        totalofanimalssearchresult.setEditable(false);
+        totalofanimalssearchresult.setFont(new java.awt.Font("Tahoma", 1, 10)); // NOI18N
+
+        jLabel6.setFont(new java.awt.Font("Tahoma", 1, 10)); // NOI18N
+        jLabel6.setText("Total Animals :");
+
+        totalofallanimals.setEditable(false);
+        totalofallanimals.setFont(new java.awt.Font("Tahoma", 1, 10)); // NOI18N
+
+        Removeandmovetodeadhistory.setFont(new java.awt.Font("Tahoma", 1, 10)); // NOI18N
+        Removeandmovetodeadhistory.setText("remove");
+        Removeandmovetodeadhistory.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mouseClicked(java.awt.event.MouseEvent evt) {
+                RemoveandmovetodeadhistoryMouseClicked(evt);
+            }
+        });
+
+        Transfermovetotransferredhistory.setFont(new java.awt.Font("Tahoma", 1, 10)); // NOI18N
+        Transfermovetotransferredhistory.setText("transfer");
+        Transfermovetotransferredhistory.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mouseClicked(java.awt.event.MouseEvent evt) {
+                TransfermovetotransferredhistoryMouseClicked(evt);
+            }
+        });
+
+        typeanimalsarea.setFont(new java.awt.Font("Tahoma", 1, 10)); // NOI18N
+        typeanimalsarea.setModel(new javax.swing.DefaultComboBoxModel<>(new String[] { "..." }));
+        typeanimalsarea.addActionListener(new java.awt.event.ActionListener() {
+            public void actionPerformed(java.awt.event.ActionEvent evt) {
+                typeanimalsareaActionPerformed(evt);
+            }
+        });
+
+        javax.swing.GroupLayout SearchFunctionPanelLayout = new javax.swing.GroupLayout(SearchFunctionPanel);
+        SearchFunctionPanel.setLayout(SearchFunctionPanelLayout);
+        SearchFunctionPanelLayout.setHorizontalGroup(
+            SearchFunctionPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGroup(SearchFunctionPanelLayout.createSequentialGroup()
+                .addGroup(SearchFunctionPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addGroup(SearchFunctionPanelLayout.createSequentialGroup()
+                        .addGap(36, 36, 36)
+                        .addComponent(jLabel5)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                        .addComponent(totalofanimalssearchresult, javax.swing.GroupLayout.PREFERRED_SIZE, 48, javax.swing.GroupLayout.PREFERRED_SIZE)
+                        .addGap(35, 35, 35)
+                        .addComponent(jLabel6)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                        .addComponent(totalofallanimals, javax.swing.GroupLayout.PREFERRED_SIZE, 61, javax.swing.GroupLayout.PREFERRED_SIZE)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, 27, Short.MAX_VALUE))
+                    .addGroup(SearchFunctionPanelLayout.createSequentialGroup()
+                        .addGap(15, 15, 15)
+                        .addGroup(SearchFunctionPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                            .addComponent(jScrollPane1, javax.swing.GroupLayout.PREFERRED_SIZE, 0, Short.MAX_VALUE)
+                            .addGroup(SearchFunctionPanelLayout.createSequentialGroup()
+                                .addComponent(jLabel4)
+                                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                                .addComponent(typeanimalsarea, 0, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)))))
+                .addGroup(SearchFunctionPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+                    .addGroup(SearchFunctionPanelLayout.createSequentialGroup()
+                        .addGap(33, 33, 33)
+                        .addComponent(ShowDetailsofanimals))
+                    .addGroup(SearchFunctionPanelLayout.createSequentialGroup()
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                        .addComponent(Removeandmovetodeadhistory)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.UNRELATED)
+                        .addComponent(Transfermovetotransferredhistory))
+                    .addGroup(SearchFunctionPanelLayout.createSequentialGroup()
+                        .addGap(39, 39, 39)
+                        .addComponent(animalssearch))
+                    .addGroup(SearchFunctionPanelLayout.createSequentialGroup()
+                        .addGap(18, 18, 18)
+                        .addComponent(jScrollPane2, javax.swing.GroupLayout.PREFERRED_SIZE, 135, javax.swing.GroupLayout.PREFERRED_SIZE)))
+                .addContainerGap())
+            .addGroup(SearchFunctionPanelLayout.createSequentialGroup()
+                .addContainerGap()
+                .addComponent(jLabel2)
+                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+        );
+        SearchFunctionPanelLayout.setVerticalGroup(
+            SearchFunctionPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGroup(SearchFunctionPanelLayout.createSequentialGroup()
+                .addContainerGap()
+                .addComponent(jLabel2)
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addGroup(SearchFunctionPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                    .addComponent(animalssearch)
+                    .addComponent(jLabel4)
+                    .addComponent(typeanimalsarea, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE))
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED)
+                .addGroup(SearchFunctionPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
+                    .addComponent(jScrollPane1, javax.swing.GroupLayout.PREFERRED_SIZE, 0, Short.MAX_VALUE)
+                    .addGroup(SearchFunctionPanelLayout.createSequentialGroup()
+                        .addComponent(jScrollPane2, javax.swing.GroupLayout.PREFERRED_SIZE, 74, javax.swing.GroupLayout.PREFERRED_SIZE)
+                        .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                        .addComponent(ShowDetailsofanimals)))
+                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                .addGroup(SearchFunctionPanelLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.BASELINE)
+                    .addComponent(jLabel5)
+                    .addComponent(totalofanimalssearchresult, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(jLabel6)
+                    .addComponent(totalofallanimals, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                    .addComponent(Removeandmovetodeadhistory)
+                    .addComponent(Transfermovetotransferredhistory))
+                .addContainerGap())
+        );
+
+        jPanel4.setBackground(new java.awt.Color(0, 255, 51));
+        jPanel4.setBorder(javax.swing.BorderFactory.createEtchedBorder());
+
+        jLabel1.setFont(new java.awt.Font("Tahoma", 1, 36)); // NOI18N
+        jLabel1.setText("ZOO TRACKER SYSTEM");
+
+        javax.swing.GroupLayout jPanel4Layout = new javax.swing.GroupLayout(jPanel4);
+        jPanel4.setLayout(jPanel4Layout);
+        jPanel4Layout.setHorizontalGroup(
+            jPanel4Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGroup(jPanel4Layout.createSequentialGroup()
+                .addContainerGap()
+                .addComponent(jLabel1)
+                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+        );
+        jPanel4Layout.setVerticalGroup(
+            jPanel4Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGroup(jPanel4Layout.createSequentialGroup()
+                .addContainerGap()
+                .addComponent(jLabel1)
+                .addContainerGap(18, Short.MAX_VALUE))
+        );
+
+        logout.setFont(new java.awt.Font("Tahoma", 1, 10)); // NOI18N
+        logout.setText("logout");
+        logout.addMouseListener(new java.awt.event.MouseAdapter() {
+            public void mouseClicked(java.awt.event.MouseEvent evt) {
+                logoutMouseClicked(evt);
+            }
+        });
+
+        javax.swing.GroupLayout jPanel1Layout = new javax.swing.GroupLayout(jPanel1);
+        jPanel1.setLayout(jPanel1Layout);
+        jPanel1Layout.setHorizontalGroup(
+            jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGroup(jPanel1Layout.createSequentialGroup()
+                .addContainerGap(javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                .addComponent(jPanel2, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addGap(18, 18, 18)
+                .addComponent(SearchFunctionPanel, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addGap(18, 18, 18))
+            .addComponent(jPanel4, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+            .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, jPanel1Layout.createSequentialGroup()
+                .addGap(0, 0, Short.MAX_VALUE)
+                .addComponent(logout))
+        );
+        jPanel1Layout.setVerticalGroup(
+            jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, jPanel1Layout.createSequentialGroup()
+                .addComponent(logout)
+                .addGap(14, 14, 14)
+                .addComponent(jPanel4, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+                .addGap(18, 18, Short.MAX_VALUE)
+                .addGroup(jPanel1Layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING, false)
+                    .addComponent(jPanel2, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                    .addComponent(SearchFunctionPanel, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE))
+                .addGap(280, 280, 280))
+        );
+
+        javax.swing.GroupLayout layout = new javax.swing.GroupLayout(getContentPane());
+        getContentPane().setLayout(layout);
+        layout.setHorizontalGroup(
+            layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addComponent(jPanel1, javax.swing.GroupLayout.PREFERRED_SIZE, javax.swing.GroupLayout.DEFAULT_SIZE, javax.swing.GroupLayout.PREFERRED_SIZE)
+        );
+        layout.setVerticalGroup(
+            layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
+            .addComponent(jPanel1, javax.swing.GroupLayout.PREFERRED_SIZE, 347, Short.MAX_VALUE)
+        );
+
+        pack();
+        setLocationRelativeTo(null);
+    }// </editor-fold>//GEN-END:initComponents
+
+    private void AddAnimalMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_AddAnimalMouseClicked
+        AddAnimalForm addForm = new AddAnimalForm(currentUserId, currentUsername);
+        addForm.setVisible(true);
+        this.dispose();
+    }//GEN-LAST:event_AddAnimalMouseClicked
+
+    private void AnimalHistoryMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_AnimalHistoryMouseClicked
+        AnimalHistoryForm historyForm = new AnimalHistoryForm(currentUserId, currentUsername);
+        historyForm.setVisible(true);
+        this.dispose();
+    }//GEN-LAST:event_AnimalHistoryMouseClicked
+
+    private void AboutSystemMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_AboutSystemMouseClicked
+        AboutSystemForm aboutForm = new AboutSystemForm(currentUserId, currentUsername);
+        aboutForm.setVisible(true);
+        this.dispose();
+    }//GEN-LAST:event_AboutSystemMouseClicked
+
+    private void typeanimalsareaActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_typeanimalsareaActionPerformed
+
+    }//GEN-LAST:event_typeanimalsareaActionPerformed
+
+    private void animalssearchMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_animalssearchMouseClicked
+        String selectedType = (String) typeanimalsarea.getSelectedItem();
+        if (selectedType != null && !selectedType.equals("No animal types found")) {
+            searchAnimals(selectedType);
+        } else {
+            JOptionPane.showMessageDialog(this, 
+                "No animal types available to search!", 
+                "Information", 
+                JOptionPane.INFORMATION_MESSAGE);
+        }
+    }//GEN-LAST:event_animalssearchMouseClicked
+
+    private void ShowDetailsofanimalsMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_ShowDetailsofanimalsMouseClicked
+        showSelectedAnimalDetails();
+    }//GEN-LAST:event_ShowDetailsofanimalsMouseClicked
+
+    private void TransfermovetotransferredhistoryMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_TransfermovetotransferredhistoryMouseClicked
+        int selectedRow = resultofanimalssearch.getSelectedRow();
+        if (selectedRow < 0) {
+            JOptionPane.showMessageDialog(this, "Please select an animal first!");
+            return;
+        }
+
+        int animalId = (int) animalsTableModel.getValueAt(selectedRow, 0);
+        String animalName = (String) animalsTableModel.getValueAt(selectedRow, 2);
+
+        JTextField dateField = new JTextField(LocalDate.now().toString());
+        JTextField destinationField = new JTextField();
+        JTextField reasonField = new JTextField();
+
+        JPanel panel = new JPanel(new GridLayout(3, 2));
+        panel.add(new JLabel("Transfer Date (YYYY-MM-DD):"));
+        panel.add(dateField);
+        panel.add(new JLabel("Destination:"));
+        panel.add(destinationField);
+        panel.add(new JLabel("Reason (bought/sold/loan/etc):"));
+        panel.add(reasonField);
+
+        int result = JOptionPane.showConfirmDialog(this, panel,
+            "Transfer Animal: " + animalName,
+            JOptionPane.OK_CANCEL_OPTION);
+
+        if (result == JOptionPane.OK_OPTION) {
+            String date = dateField.getText().trim();
+            String destination = destinationField.getText().trim();
+            String reason = reasonField.getText().trim();
+
+            if (date.isEmpty() || destination.isEmpty() || reason.isEmpty()) {
+                JOptionPane.showMessageDialog(this, "Please fill all fields!");
+                return;
+            }
+
+            if (!isValidDate(date)) {
+                JOptionPane.showMessageDialog(this, "Invalid date format! Use YYYY-MM-DD");
+                return;
+            }
+
+            recordAnimalTransfer(animalId, date, destination, reason);
+        }
+    }//GEN-LAST:event_TransfermovetotransferredhistoryMouseClicked
+
+    private void RemoveandmovetodeadhistoryMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_RemoveandmovetodeadhistoryMouseClicked
+        int selectedRow = resultofanimalssearch.getSelectedRow();
+        if (selectedRow < 0) {
+            JOptionPane.showMessageDialog(this, "Please select an animal first!");
+            return;
+        }
+
+        int animalId = (int) animalsTableModel.getValueAt(selectedRow, 0);
+        String animalName = (String) animalsTableModel.getValueAt(selectedRow, 2);
+
+        JTextField dateField = new JTextField(LocalDate.now().toString());
+        JTextField reasonField = new JTextField();
+
+        JPanel panel = new JPanel(new GridLayout(2, 2));
+        panel.add(new JLabel("Date (YYYY-MM-DD):"));
+        panel.add(dateField);
+        panel.add(new JLabel("Reason:"));
+        panel.add(reasonField);
+
+        int result = JOptionPane.showConfirmDialog(this, panel,
+            "Record Death: " + animalName,
+            JOptionPane.OK_CANCEL_OPTION);
+
+        if (result == JOptionPane.OK_OPTION) {
+            String date = dateField.getText().trim();
+            String reason = reasonField.getText().trim();
+
+            if (date.isEmpty() || reason.isEmpty()) {
+                JOptionPane.showMessageDialog(this, "Please fill all fields!");
+                return;
+            }
+
+            if (!isValidDate(date)) {
+                JOptionPane.showMessageDialog(this, "Invalid date format! Use YYYY-MM-DD");
+                return;
+            }
+
+            recordAnimalDeath(animalId, date, reason);
+        }
+    }//GEN-LAST:event_RemoveandmovetodeadhistoryMouseClicked
+
+    private void logoutMouseClicked(java.awt.event.MouseEvent evt) {//GEN-FIRST:event_logoutMouseClicked
+        int confirm = JOptionPane.showConfirmDialog(this, 
+            "Are you sure you want to logout?", 
+            "Confirm Logout", 
+            JOptionPane.YES_NO_OPTION);
+        
+        if (confirm == JOptionPane.YES_OPTION) {
+            zams_auth.LoginForm login = new zams_auth.LoginForm();
+            login.setVisible(true);
+            this.dispose();
+    }//GEN-LAST:event_logoutMouseClicked
+    }
+    /**
+     * @param args the command line arguments
+     */
+    public static void main(String args[]) {
+        try {
+            for (javax.swing.UIManager.LookAndFeelInfo info : javax.swing.UIManager.getInstalledLookAndFeels()) {
+                if ("Nimbus".equals(info.getName())) {
+                    javax.swing.UIManager.setLookAndFeel(info.getClassName());
+                    break;
+                }
+            }
+        } catch (Exception ex) {
+            ex.printStackTrace();
+        }
+        /* Set the Nimbus look and feel */
+        //<editor-fold defaultstate="collapsed" desc=" Look and feel setting code (optional) ">
+        /* If Nimbus (introduced in Java SE 6) is not available, stay with the default look and feel.
+         * For details see http://download.oracle.com/javase/tutorial/uiswing/lookandfeel/plaf.html 
+         */
+        try {
+            for (javax.swing.UIManager.LookAndFeelInfo info : javax.swing.UIManager.getInstalledLookAndFeels()) {
+                if ("Nimbus".equals(info.getName())) {
+                    javax.swing.UIManager.setLookAndFeel(info.getClassName());
+                    break;
+                }
+            }
+        } catch (ClassNotFoundException ex) {
+            java.util.logging.Logger.getLogger(DashboardForm.class.getName()).log(java.util.logging.Level.SEVERE, null, ex);
+        } catch (InstantiationException ex) {
+            java.util.logging.Logger.getLogger(DashboardForm.class.getName()).log(java.util.logging.Level.SEVERE, null, ex);
+        } catch (IllegalAccessException ex) {
+            java.util.logging.Logger.getLogger(DashboardForm.class.getName()).log(java.util.logging.Level.SEVERE, null, ex);
+        } catch (javax.swing.UnsupportedLookAndFeelException ex) {
+            java.util.logging.Logger.getLogger(DashboardForm.class.getName()).log(java.util.logging.Level.SEVERE, null, ex);
+        }
+        //</editor-fold>
+        //</editor-fold>
+
+        /* Create and display the form */
+        java.awt.EventQueue.invokeLater(new Runnable() {
+            public void run() {
+                new DashboardForm().setVisible(true);
+            }
+        });
+    }
+
+    // Variables declaration - do not modify//GEN-BEGIN:variables
+    private javax.swing.JButton AboutSystem;
+    private javax.swing.JButton AddAnimal;
+    private javax.swing.JButton AnimalHistory;
+    private javax.swing.JTextArea DetailsofAnimals;
+    private javax.swing.JButton Removeandmovetodeadhistory;
+    private javax.swing.JPanel SearchFunctionPanel;
+    private javax.swing.JButton ShowDetailsofanimals;
+    private javax.swing.JButton Transfermovetotransferredhistory;
+    private javax.swing.JButton animalssearch;
+    private javax.swing.JLabel jLabel1;
+    private javax.swing.JLabel jLabel2;
+    private javax.swing.JLabel jLabel3;
+    private javax.swing.JLabel jLabel4;
+    private javax.swing.JLabel jLabel5;
+    private javax.swing.JLabel jLabel6;
+    private javax.swing.JPanel jPanel1;
+    private javax.swing.JPanel jPanel2;
+    private javax.swing.JPanel jPanel4;
+    private javax.swing.JScrollPane jScrollPane1;
+    private javax.swing.JScrollPane jScrollPane2;
+    private javax.swing.JButton logout;
+    private javax.swing.JTable resultofanimalssearch;
+    private javax.swing.JTextField totalofallanimals;
+    private javax.swing.JTextField totalofanimalssearchresult;
+    private javax.swing.JComboBox<String> typeanimalsarea;
+    // End of variables declaration//GEN-END:variables
+
+    private void refreshDashboard() {
+        loadDashboardStatistics();
+        loadAnimalsIntoTable();
+        loadAnimalTypesComboBox();
+    }
+}
